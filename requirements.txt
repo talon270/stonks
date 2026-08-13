@@ -1,0 +1,9 @@
+yfinance>=1.6
+pandas>=2.2
+numpy>=1.26
+requests>=2.31
+lxml>=5.0
+beautifulsoup4>=4.12
+curl_cffi>=0.7
+rich>=13.0
+tabulate>=0.9

@@ -1,0 +1,21 @@
+# --- personal financial data: never commit, this repo is public ---
+holdings.csv
+holdings*.csv
+portfolio*.csv
+*.csv
+!holdings.example.csv
+
+# --- build output (CI regenerates it) ---
+site/
+reports/
+
+# --- local cache: ~30MB of scraped data, regenerated on demand ---
+cache/
+
+# --- python ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/

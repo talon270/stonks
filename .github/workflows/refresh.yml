@@ -1,0 +1,87 @@
+name: Refresh scan and deploy
+
+on:
+  schedule:
+    # 13:00 UTC = 18:30 IST, three hours after the NSE close, on trading days.
+    # GitHub may delay scheduled runs under load; that is fine for a daily job.
+    - cron: "0 13 * * 1-5"
+  workflow_dispatch:        # lets you trigger a refresh by hand from the Actions tab
+  push:
+    branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Never let two refreshes deploy over each other.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # The scan is ~500 fundamental fetches, ~500 price series and ~350 sets of
+      # annual statements. Yahoo throttles aggressively from datacenter IPs, so
+      # retry the whole build rather than failing the day's refresh on one blip.
+      - name: Build site
+        run: |
+          for attempt in 1 2 3; do
+            echo "::group::Build attempt $attempt"
+            if python -m stonks.cli site --outdir site; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::endgroup::"
+            echo "attempt $attempt failed; backing off"
+            sleep $((attempt * 60))
+          done
+          echo "all attempts failed"
+          exit 1
+
+      - name: Verify the build is real
+        run: |
+          test -f site/index.html || { echo "no index.html"; exit 1; }
+          bytes=$(stat -c%s site/index.html)
+          echo "index.html is $bytes bytes"
+          # a page with no candidates baked in is a failed scrape, not a site
+          [ "$bytes" -gt 60000 ] || { echo "index.html suspiciously small"; exit 1; }
+          grep -q '"stocks":\[{' site/index.html || { echo "no stock data"; exit 1; }
+          python - <<'PY'
+          import json, pathlib, sys
+          d = json.loads(pathlib.Path("site/data.json").read_text())
+          n = len(d["stocks"])
+          print(f"{n} candidates, prices as of {d['asOf']}")
+          sys.exit(0 if n >= 40 else 1)
+          PY
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
