@@ -321,9 +321,15 @@ footer li{margin-bottom:5px}
   <p class="dek">
     Every stock in the Nifty 500 above &#8377;20,000&nbsp;crore, measured on four to
     five years of filings rather than a single snapshot &mdash; then ranked, with the
-    reasoning for and against each name left in the open.
+    reasoning for and against each name left in the open. Tell it what you earn and how
+    you behave and it will build the allocation before it shows you the list.
   </p>
   <div class="meta" id="meta"></div>
+  <nav class="jump">
+    <a href="#plan">Build my plan</a>
+    <a href="#candidates">Candidates</a>
+    <a href="#learn">Learn investing</a>
+  </nav>
   <div class="install" id="install">
     <span>Add this to your home screen to open it like an app, offline included.</span>
     <button type="button" id="installBtn">Install</button>
@@ -333,9 +339,11 @@ footer li{margin-bottom:5px}
 
 <div class="framing">
   <p><strong>This is a research shortlist, not advice.</strong> A rank here means
-  &ldquo;worth your time investigating&rdquo;. It cannot mean &ldquo;buy&rdquo;, because
-  nothing in this page knows your income, tax position, existing holdings, debts, or
-  how you would actually behave watching a holding fall 40%.</p>
+  &ldquo;worth your time investigating&rdquo;. It cannot mean &ldquo;buy&rdquo;: the
+  planner below can take your income, debts and habits and size a position from them,
+  but it still knows nothing about your tax position, your job security, or how you
+  would actually behave watching a holding fall 40% &mdash; and the ranking itself
+  knows none of it at all.</p>
   <p>The scores are <strong>percentile ranks against the other candidates</strong>, so
   the top of a weak field still ranks first. Move the weight sliders and the order
   changes &mdash; that is the point. The ranking is a consequence of assumptions you
@@ -345,6 +353,8 @@ footer li{margin-bottom:5px}
   some values lag the last filing. Verify any name against the company&rsquo;s own
   results before you act on it.</p>
 </div>
+
+__STONKS_PLAN__
 
 <section>
   <div class="sec-head">
@@ -361,7 +371,7 @@ footer li{margin-bottom:5px}
   <div class="framing" style="margin:0" id="conc"></div>
 </section>
 
-<section>
+<section id="candidates">
   <div class="sec-head">
     <h2>Candidates</h2>
     <p class="note">Ranked by weighted score. Each card shows what argues for the

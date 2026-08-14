@@ -18,7 +18,8 @@ from pathlib import Path
 from . import dashboard
 
 APP_NAME = "Compounding Scan"
-APP_DESC = "NSE large caps ranked on multi-year filings for long-term compounding."
+APP_DESC = ("NSE large caps ranked on multi-year filings for long-term compounding, "
+            "with a planner that turns your income and habits into an allocation.")
 THEME = "#0E5A61"
 
 SHELL = """<!doctype html>

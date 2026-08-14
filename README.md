@@ -49,7 +49,7 @@ Any column in the metrics frame is filterable.
 web app with the scan data baked in:
 
 ```
-index.html   the dashboard          manifest.webmanifest  installable on a phone
+index.html   dashboard + planner   manifest.webmanifest  installable on a phone
 sw.js        offline cache          icon-192/512.png      home-screen icons
 data.json    the raw scan numbers   robots.txt
 ```
@@ -130,6 +130,44 @@ ranked cards with subscore bars, a per-year ROE sparkline, reasons and concerns,
 plus filters and a table view. Its **weight sliders re-rank live** — drag
 valuation up and durability down and the order changes. That is deliberate: it
 shows the ranking is a consequence of assumptions you can edit, not a verdict.
+
+## The planner
+
+The dashboard opens with a form for your income, savings, emergency cash, debts
+and investing habits, and turns them into a plan: prerequisites first, then an
+asset allocation, then position sizes in rupees, and only then a shortlist of
+names — filtered and re-weighted for the profile you entered.
+
+**Your numbers never leave the browser.** The page is static and has no server;
+the profile lives in `localStorage` and the "Clear my data" button deletes it.
+Nothing about it is committed to the repo.
+
+It is a **rules engine, not a model**. Every number traces to a rule, and the
+plan ends with a list of every rule that fired to produce it. What it does:
+
+- **Refuses to start with stocks.** Missing insurance, thin emergency cash and
+  high-interest debt are ranked ahead of the allocation, with the arithmetic
+  shown — a 38% card balance is a guaranteed 38% return that no equity can
+  match. If the monthly payment is below the monthly interest it says the
+  balance never clears, rather than printing a comforting payoff date.
+- **Sizes the direct-equity sleeve to temperament, not ambition.** How you
+  answered "your portfolio falls 35%, you…", your experience and the hours you
+  will genuinely spend set what fraction of equity may be individual stocks —
+  which can legitimately be zero. Below roughly ₹30,000 a position the sleeve
+  is folded into the index core, because a stake too small to follow is worse
+  than an index unit.
+- **Tilts the ranking to the profile** — a short horizon lifts valuation, a
+  low-tolerance answer lifts balance-sheet health — and shows the resulting
+  weights alongside the reason for each tilt.
+- **Caps sectors in the shortlist**, since an ROE-driven screen over-selects
+  financials by construction.
+- **Teaches.** Twelve lessons ordered by experience, several computed against
+  your own numbers: what two extra points of return are worth versus ₹5,000 more
+  a month, what one position going to zero costs you, what the median candidate's
+  P/E implies about growth.
+
+The output is deliberately blunt about what it cannot see — governance, promoter
+pledges, your tax position, your job security. It is not registered advice.
 
 ## How scoring works
 

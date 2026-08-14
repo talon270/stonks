@@ -1,0 +1,1296 @@
+<!-- The planner. Spliced into dashboard.html by dashboard.py at its plan marker.
+
+     Deliberately a rules engine, not a language model: the deployed site is a
+     static page with no server, the profile holds someone's income, and both
+     facts point the same way — the reasoning has to be inspectable and the
+     numbers have to stay in the browser. Every conclusion below traces to a
+     rule the page will show you on request.
+
+     Depends on helpers defined by dashboard.html's script (DATA, nf, n0, esc),
+     which loads after this fragment, so its own script waits for
+     DOMContentLoaded and is wrapped in an IIFE so nothing collides. -->
+<style>
+/* ---------- planner ---------- */
+.jump{display:flex; flex-wrap:wrap; gap:6px 8px; margin-top:16px}
+.jump a{
+  font-family:var(--mono); font-size:11.5px; letter-spacing:.06em;
+  text-transform:uppercase; text-decoration:none; color:var(--accent);
+  border:1px solid var(--rule); border-radius:2px; padding:5px 11px;
+  background:var(--card);
+}
+.jump a:hover{border-color:var(--accent)}
+
+.analyst{
+  margin:0 0 20px; padding:16px 18px; background:var(--sunk);
+  border:1px solid var(--rule); border-radius:3px;
+}
+.analyst p{margin:0; font-size:13.5px; color:var(--ink-2); max-width:80ch}
+.analyst p + p{margin-top:8px}
+.analyst strong{color:var(--ink)}
+
+.pform{
+  background:var(--card); border:1px solid var(--rule); border-radius:3px;
+  box-shadow:var(--shadow); padding:4px 18px 18px;
+}
+.pform fieldset{border:0; padding:0; margin:18px 0 0}
+.pform legend{
+  font-family:var(--mono); font-size:10.5px; letter-spacing:.11em;
+  text-transform:uppercase; color:var(--muted); padding:0 0 10px;
+}
+.pgrid{display:grid; grid-template-columns:repeat(auto-fit,minmax(216px,1fr)); gap:14px 18px}
+.pfield{display:flex; flex-direction:column; gap:4px; min-width:0}
+.pfield.wide{grid-column:1 / -1}
+.pfield > label{font-size:13px; color:var(--ink-2); font-weight:600}
+.pfield .hint{font-size:12px; color:var(--muted); line-height:1.4}
+.pfield input[type=number],.pfield input[type=text],.pfield select{
+  font-family:var(--sans); font-size:14.5px; color:var(--ink); width:100%;
+  background:var(--paper); border:1px solid var(--rule); border-radius:3px;
+  padding:8px 10px; min-height:38px;
+}
+.pfield input[type=number]{font-family:var(--mono); font-variant-numeric:tabular-nums}
+.pcheck{display:grid; grid-template-columns:18px 1fr; gap:9px; align-items:start;
+  font-size:13.5px; color:var(--ink-2)}
+.pcheck input{margin:3px 0 0; width:16px; height:16px; accent-color:var(--accent)}
+.pactions{display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:20px;
+  padding-top:16px; border-top:1px solid var(--rule-soft)}
+.btn{
+  font-family:var(--mono); font-size:12.5px; letter-spacing:.05em; cursor:pointer;
+  background:var(--accent); color:var(--card); border:1px solid var(--accent);
+  border-radius:3px; padding:9px 18px; min-height:38px;
+}
+.btn.ghost{background:none; color:var(--accent)}
+.privacy{font-size:12.5px; color:var(--muted); max-width:44ch}
+.perr{color:var(--neg); font-size:13px; margin:12px 0 0}
+
+/* ---------- output ---------- */
+.brief{
+  background:var(--card); border:1px solid var(--rule); border-left:3px solid var(--accent);
+  border-radius:3px; box-shadow:var(--shadow); padding:20px 22px;
+}
+.brief .by{
+  font-family:var(--mono); font-size:10.5px; letter-spacing:.11em;
+  text-transform:uppercase; color:var(--muted); margin-bottom:12px;
+}
+.brief p{margin:0; font-size:15px; color:var(--ink-2); max-width:74ch; line-height:1.62}
+.brief p + p{margin-top:12px}
+.brief strong{color:var(--ink)}
+
+.subhead{
+  font-family:var(--mono); font-size:11px; letter-spacing:.12em;
+  text-transform:uppercase; color:var(--muted); margin:34px 0 12px;
+  padding-bottom:7px; border-bottom:1px solid var(--rule);
+}
+
+.steps{display:flex; flex-direction:column; gap:1px; background:var(--rule-soft);
+  border:1px solid var(--rule); border-radius:3px; overflow:hidden}
+.step{display:grid; grid-template-columns:26px 1fr 108px; gap:14px;
+  padding:14px 16px; background:var(--card); align-items:start}
+.step .no{font-family:var(--mono); font-size:12px; color:var(--faint); padding-top:2px}
+.step h4{margin:0 0 3px; font-size:14.5px; font-family:var(--sans); font-weight:600;
+  color:var(--ink)}
+.step p{margin:0; font-size:13.5px; color:var(--ink-2); max-width:68ch}
+.step .amt{font-family:var(--mono); font-size:12.5px; color:var(--muted); margin-top:5px}
+.tag{font-family:var(--mono); font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+  padding:3px 8px; border-radius:2px; white-space:nowrap; text-align:center; justify-self:end}
+.tag.done{background:var(--pos-wash); color:var(--pos)}
+.tag.now{background:var(--accent-wash); color:var(--accent)}
+.tag.next{background:var(--warn-wash); color:var(--warn)}
+.tag.later{background:var(--sunk); color:var(--muted)}
+.tag.stop{background:var(--neg-wash); color:var(--neg)}
+
+.allocbar{display:flex; height:26px; border-radius:3px; overflow:hidden;
+  border:1px solid var(--rule); margin-bottom:12px}
+.allocbar i{display:block; height:100%}
+.alist{display:flex; flex-direction:column; gap:1px; background:var(--rule-soft);
+  border:1px solid var(--rule); border-radius:3px; overflow:hidden}
+.arow{display:grid; grid-template-columns:12px 1fr 74px 112px; gap:12px; align-items:baseline;
+  padding:11px 16px; background:var(--card); font-size:13.5px}
+.arow .sw{width:10px; height:10px; border-radius:2px; align-self:center}
+.arow .nm{color:var(--ink); font-weight:600}
+.arow .nm span{display:block; font-weight:400; color:var(--muted); font-size:12.5px;
+  margin-top:2px; max-width:62ch}
+.arow .pc,.arow .rs{font-family:var(--mono); font-variant-numeric:tabular-nums;
+  text-align:right}
+.arow .pc{color:var(--ink-2)}
+.arow .rs{color:var(--ink); font-weight:600}
+
+.sizing{display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:12px}
+
+.picks{display:flex; flex-direction:column; gap:10px}
+.pick{
+  display:grid; grid-template-columns:1fr auto; gap:12px 16px;
+  background:var(--card); border:1px solid var(--rule); border-radius:3px;
+  padding:14px 16px; box-shadow:var(--shadow);
+}
+.pick .tick{font-family:var(--mono); font-size:14px; font-weight:600; color:var(--ink)}
+.pick .co{font-size:13.5px; color:var(--ink-2)}
+.pick .sec{font-family:var(--mono); font-size:10.5px; letter-spacing:.06em;
+  text-transform:uppercase; color:var(--muted); margin-top:4px}
+.pick .alloc{text-align:right; font-family:var(--mono); font-variant-numeric:tabular-nums}
+.pick .alloc b{display:block; font-size:15px; color:var(--ink)}
+.pick .alloc span{font-size:11px; color:var(--muted)}
+.pick .lines{grid-column:1 / -1; display:flex; flex-direction:column; gap:4px;
+  padding-top:10px; border-top:1px solid var(--rule-soft)}
+.pick .lines div{display:grid; grid-template-columns:14px 1fr; gap:7px; font-size:13px;
+  color:var(--ink-2)}
+.pick .lines .g{font-family:var(--mono); font-weight:700}
+.pick .lines .up .g{color:var(--pos)}
+.pick .lines .dn .g{color:var(--neg)}
+
+.note-band{
+  padding:13px 16px; border-radius:3px; font-size:13.5px; margin-bottom:14px;
+  background:var(--warn-wash); color:var(--warn); border:1px solid currentColor;
+}
+.note-band strong{color:inherit}
+.note-band.calm{background:var(--accent-wash); color:var(--ink-2);
+  border-color:var(--rule)}
+
+.rules{margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:9px}
+.rules li{display:grid; grid-template-columns:16px 1fr; gap:9px; font-size:13.5px;
+  color:var(--ink-2); max-width:78ch}
+.rules .g{font-family:var(--mono); color:var(--accent); font-weight:700}
+
+.projwrap{overflow-x:auto; border:1px solid var(--rule); border-radius:3px;
+  background:var(--card)}
+table.proj{border-collapse:collapse; width:100%; font-size:13.5px}
+table.proj th,table.proj td{padding:9px 14px; text-align:right; white-space:nowrap;
+  border-bottom:1px solid var(--rule-soft)}
+table.proj th{font-family:var(--mono); font-size:10.5px; letter-spacing:.08em;
+  text-transform:uppercase; color:var(--muted); font-weight:600}
+table.proj th:first-child,table.proj td:first-child{text-align:left}
+table.proj tbody td{font-family:var(--mono); font-variant-numeric:tabular-nums}
+
+.trace{margin-top:14px; background:var(--card); border:1px solid var(--rule);
+  border-radius:3px}
+.trace summary{padding:11px 16px; cursor:pointer; font-size:13.5px; color:var(--ink-2)}
+.trace ol{margin:0; padding:0 16px 14px 34px; font-family:var(--mono); font-size:12px;
+  color:var(--muted); display:flex; flex-direction:column; gap:5px}
+
+/* ---------- lessons ---------- */
+.lessons{display:flex; flex-direction:column; gap:10px}
+.lesson{background:var(--card); border:1px solid var(--rule); border-radius:3px;
+  box-shadow:var(--shadow)}
+.lesson > summary{
+  padding:14px 16px; cursor:pointer; list-style:none;
+  display:grid; grid-template-columns:26px 1fr auto; gap:12px; align-items:baseline;
+}
+.lesson > summary::-webkit-details-marker{display:none}
+.lesson .ln{font-family:var(--mono); font-size:12px; color:var(--faint)}
+.lesson .lt{font-family:var(--serif); font-size:16.5px; font-weight:600; color:var(--ink);
+  text-wrap:balance}
+.lesson[open] .lt{color:var(--accent)}
+.lesson .body{padding:0 16px 16px 54px}
+.lesson .body p{margin:0 0 10px; font-size:14px; color:var(--ink-2); max-width:74ch;
+  line-height:1.6}
+.lesson .body p:last-child{margin-bottom:0}
+.lesson .body strong{color:var(--ink)}
+.yours{
+  margin:0 0 11px; padding:10px 13px; background:var(--accent-wash);
+  border-radius:3px; font-size:13.5px; color:var(--ink-2);
+}
+.yours b{color:var(--ink)}
+
+@media (max-width:640px){
+  .pform{padding:2px 14px 16px}
+  .brief{padding:16px 15px}
+  .brief p{font-size:14.5px}
+  .step{grid-template-columns:20px 1fr; gap:10px; padding:12px 13px}
+  .step .tag{grid-column:2; justify-self:start; margin-top:7px}
+  .arow{grid-template-columns:10px 1fr 84px; gap:9px; padding:10px 13px}
+  .arow .pc{grid-column:2; text-align:left; font-size:12px}
+  .lesson .body{padding:0 14px 14px 14px}
+  .lesson > summary{padding:12px 14px; grid-template-columns:22px 1fr}
+}
+</style>
+
+<section id="plan">
+  <div class="sec-head">
+    <h2>Your position, and what to do about it</h2>
+    <p class="note">Tell it what you earn and how you behave, and it builds the
+    allocation first and the stock list last &mdash; in that order, on purpose.</p>
+  </div>
+
+  <div class="analyst">
+    <p><strong>What this is.</strong> The plan below is written the way an experienced
+    analyst would frame it for a salaried client: prerequisites before positions,
+    allocation before names, and position sizes in rupees rather than adjectives.
+    Under the voice it is <strong>a rules engine</strong> &mdash; no model, no
+    judgement, no knowledge of you beyond the fields you fill in. Every conclusion
+    comes from a rule you can open and read at the end.</p>
+    <p><strong>Where your numbers go.</strong> Nowhere. This page has no server; your
+    answers are held in this browser&rsquo;s local storage and never transmitted.
+    Clearing them below deletes them.</p>
+    <p><strong>What it is not.</strong> Not registered investment advice, not
+    personalised recommendation in any regulatory sense, and not a substitute for a
+    fee-only adviser who can see your tax position and your liabilities. Treat the
+    output as a structured second opinion you argue with.</p>
+  </div>
+
+  <form class="pform" id="pform" novalidate>
+    <fieldset>
+      <legend>Money</legend>
+      <div class="pgrid">
+        <div class="pfield">
+          <label for="f-income">Monthly take-home income (&#8377;)</label>
+          <input type="number" id="f-income" inputmode="numeric" min="0" step="1000"
+                 placeholder="90000">
+          <span class="hint">After tax and deductions, what lands in your account.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-invest">Monthly amount you can invest (&#8377;)</label>
+          <input type="number" id="f-invest" inputmode="numeric" min="0" step="1000"
+                 placeholder="25000">
+          <span class="hint">What actually leaves for investments in a normal month
+            &mdash; not what you wish it were.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-expenses">Monthly essential expenses (&#8377;)</label>
+          <input type="number" id="f-expenses" inputmode="numeric" min="0" step="1000"
+                 placeholder="optional">
+          <span class="hint">Rent, EMIs, food, bills. Blank means it is estimated as
+            income minus what you invest.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-corpus">Already invested (&#8377;)</label>
+          <input type="number" id="f-corpus" inputmode="numeric" min="0" step="10000"
+                 placeholder="0">
+          <span class="hint">Equity, mutual funds, EPF, PPF, NPS &mdash; the long-term
+            pile, excluding your emergency cash.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-ef">Emergency cash (&#8377;)</label>
+          <input type="number" id="f-ef" inputmode="numeric" min="0" step="10000"
+                 placeholder="0">
+          <span class="hint">Savings account, FD or liquid fund you could reach this
+            week without selling anything.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-debt">High-interest debt outstanding (&#8377;)</label>
+          <input type="number" id="f-debt" inputmode="numeric" min="0" step="10000"
+                 placeholder="0">
+          <span class="hint">Credit cards, personal loans, consumer EMIs. Exclude a
+            home loan.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-debtrate">Rate on that debt (% a year)</label>
+          <input type="number" id="f-debtrate" inputmode="decimal" min="0" max="60"
+                 step="0.5" placeholder="0">
+          <span class="hint">Card revolving balances are usually 36&ndash;48%.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-age">Your age</label>
+          <input type="number" id="f-age" inputmode="numeric" min="16" max="90" step="1"
+                 placeholder="30">
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Habits and temperament</legend>
+      <div class="pgrid">
+        <div class="pfield">
+          <label for="f-horizon">When would you need this money?</label>
+          <select id="f-horizon">
+            <option value="lt3">Within 3 years</option>
+            <option value="3to7">3 to 7 years</option>
+            <option value="7to15" selected>7 to 15 years</option>
+            <option value="gt15">15 years or more</option>
+          </select>
+          <span class="hint">The single most important answer on this form.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-exp">Experience with equities</label>
+          <select id="f-exp">
+            <option value="none">Never bought a stock or fund</option>
+            <option value="funds" selected>Index funds / mutual funds only</option>
+            <option value="some">A few direct stocks, under 3 years</option>
+            <option value="lots">Direct stocks through a full market cycle</option>
+          </select>
+        </div>
+        <div class="pfield">
+          <label for="f-dd">Your portfolio falls 35% over four months. You&hellip;</label>
+          <select id="f-dd">
+            <option value="sell">Sell, to stop the bleeding</option>
+            <option value="stop">Hold, but pause the monthly investment</option>
+            <option value="unsure" selected>Honestly, I don&rsquo;t know</option>
+            <option value="hold">Hold and keep investing the same amount</option>
+            <option value="buy">Increase the monthly amount</option>
+          </select>
+          <span class="hint">Answer what you <em>did</em> last time, not what you
+            intend.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-time">Hours a month you will really spend on this</label>
+          <select id="f-time">
+            <option value="lt1" selected>Under 1</option>
+            <option value="1to3">1 to 3</option>
+            <option value="4to10">4 to 10</option>
+            <option value="gt10">More than 10</option>
+          </select>
+          <span class="hint">Reading annual reports and quarterly results, not
+            checking prices.</span>
+        </div>
+        <div class="pfield">
+          <label for="f-freq">How you invest now</label>
+          <select id="f-freq">
+            <option value="sip" selected>Automatic monthly SIP</option>
+            <option value="manual">Manually, most months</option>
+            <option value="lumpy">Whenever I have spare cash</option>
+            <option value="timing">I wait for the market to dip</option>
+          </select>
+        </div>
+        <div class="pfield wide">
+          <label class="pcheck"><input type="checkbox" id="f-insure">
+            <span>Term life cover (if anyone depends on my income) and health
+            insurance are both in place.</span></label>
+        </div>
+        <div class="pfield wide">
+          <label class="pcheck"><input type="checkbox" id="f-retire">
+            <span>EPF, PPF or NPS contributions are already running every month.</span></label>
+        </div>
+      </div>
+    </fieldset>
+
+    <div class="pactions">
+      <button type="submit" class="btn">Build my plan</button>
+      <button type="button" class="btn ghost" id="pclear">Clear my data</button>
+      <span class="privacy">Saved in this browser only. Nothing is uploaded &mdash;
+        there is no server to upload it to.</span>
+    </div>
+    <p class="perr hide" id="perr"></p>
+  </form>
+
+  <div id="planout" class="hide"></div>
+</section>
+
+<section id="learn">
+  <div class="sec-head">
+    <h2>What you would need to know to disagree with any of this</h2>
+    <p class="note">Twelve ideas, in the order they start mattering. The ones marked
+    <em>start here</em> are chosen from your answers once you build a plan.</p>
+  </div>
+  <div class="lessons" id="lessons"></div>
+</section>
+
+<script>
+/* The planner. Reads DATA and a handful of formatting helpers from the
+   dashboard's own script, which sits *below* this one in the page — hence the
+   DOMContentLoaded deferral at the bottom. Everything else is scoped to this
+   IIFE so the two scripts cannot collide. */
+(function(){
+"use strict";
+const form = document.getElementById("pform");
+if (!form) return;
+
+const KEY = "stonks.profile.v1";
+const el = id => document.getElementById(id);
+
+/* ---------- formatting ---------- */
+const inr = v => Math.round(v).toLocaleString("en-IN");
+const money = v => {
+  if (v == null || !isFinite(v)) return "–";
+  const a = Math.abs(v);
+  if (a >= 1e7) return "₹" + (v/1e7).toFixed(2) + " cr";
+  if (a >= 1e5) return "₹" + (v/1e5).toFixed(2) + " L";
+  return "₹" + inr(v);
+};
+const money0 = v => (v == null || !isFinite(v)) ? "–" : "₹" + inr(v);
+const p1 = v => (v == null || !isFinite(v)) ? "–" : v.toFixed(1) + "%";
+const p0 = v => (v == null || !isFinite(v)) ? "–" : Math.round(v) + "%";
+
+/* ---------- answer scales ---------- */
+const HORIZON = {lt3:{y:2, label:"under 3 years"}, "3to7":{y:5, label:"3 to 7 years"},
+                 "7to15":{y:11, label:"7 to 15 years"}, gt15:{y:20, label:"15 years or more"}};
+const EXP  = {none:0,  funds:15, some:28,  lots:40};
+const DD   = {sell:0,  stop:8,   unsure:10, hold:25, buy:35};
+const TIME = {lt1:0,   "1to3":10, "4to10":20, gt10:25};
+const EXP_LABEL = {none:"no equity experience", funds:"fund experience only",
+                   some:"a little direct experience", lots:"a full cycle of direct experience"};
+
+/* Months to clear a balance, with the interest that accrues while you pay it.
+   Ignoring that is how a repayment plan quietly reports a finish date for a
+   loan that is actually growing. */
+function monthsToClear(balance, annualRate, payment){
+  const i = annualRate / 100 / 12;
+  if (payment <= 0) return Infinity;
+  if (!i) return Math.ceil(balance / payment);
+  if (payment <= balance * i) return Infinity;   // interest outruns the payment
+  return Math.ceil(Math.log(payment / (payment - balance * i)) / Math.log(1 + i));
+}
+
+/* ---------- profile ---------- */
+function readForm(){
+  const n = id => { const v = parseFloat(el(id).value); return isFinite(v) ? v : null; };
+  return {
+    income: n("f-income"), invest: n("f-invest"), expenses: n("f-expenses"),
+    corpus: n("f-corpus") || 0, ef: n("f-ef") || 0,
+    debt: n("f-debt") || 0, debtRate: n("f-debtrate") || 0,
+    age: n("f-age") || 32,
+    horizon: el("f-horizon").value, experience: el("f-exp").value,
+    drawdown: el("f-dd").value, time: el("f-time").value, freq: el("f-freq").value,
+    insured: el("f-insure").checked, retire: el("f-retire").checked,
+  };
+}
+function fillForm(P){
+  const set = (id, v) => { if (v != null) el(id).value = v; };
+  set("f-income", P.income); set("f-invest", P.invest); set("f-expenses", P.expenses);
+  set("f-corpus", P.corpus); set("f-ef", P.ef);
+  set("f-debt", P.debt); set("f-debtrate", P.debtRate); set("f-age", P.age);
+  set("f-horizon", P.horizon); set("f-exp", P.experience); set("f-dd", P.drawdown);
+  set("f-time", P.time); set("f-freq", P.freq);
+  el("f-insure").checked = !!P.insured; el("f-retire").checked = !!P.retire;
+}
+const store = {
+  save(P){ try { localStorage.setItem(KEY, JSON.stringify(P)); } catch(e){} },
+  load(){ try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch(e){ return null; } },
+  clear(){ try { localStorage.removeItem(KEY); } catch(e){} },
+};
+
+/* ==================================================================
+   The engine. Every branch pushes a line onto `trace` so the page can
+   show exactly which rules produced the plan.
+   ================================================================== */
+function compute(P){
+  const T = [];
+  const say = s => { T.push(s); };
+
+  /* --- derived position --- */
+  const expenses = P.expenses != null && P.expenses > 0
+    ? P.expenses
+    : Math.max(1, (P.income || 0) - (P.invest || 0));
+  const estimated = !(P.expenses != null && P.expenses > 0);
+  if (estimated) say(`essential expenses not given → estimated as income − investing = ${money0(expenses)}/mo`);
+  const savingsRate = P.income > 0 ? (P.invest / P.income) * 100 : 0;
+  const efMonths = expenses > 0 ? P.ef / expenses : 0;
+  const efTarget = expenses * 6;
+  const horizonY = HORIZON[P.horizon].y;
+  say(`savings rate ${p1(savingsRate)} of take-home; emergency cash covers ${efMonths.toFixed(1)} months`);
+
+  /* --- readiness for picking individual stocks --- */
+  const readiness = EXP[P.experience] + DD[P.drawdown] + TIME[P.time];
+  say(`direct-equity readiness ${readiness}/100 = experience ${EXP[P.experience]} + drawdown answer ${DD[P.drawdown]} + time ${TIME[P.time]}`);
+
+  /* --- equity share of the long-term portfolio --- */
+  let eq = {lt3:10, "3to7":50, "7to15":70, gt15:80}[P.horizon];
+  say(`horizon ${HORIZON[P.horizon].label} → base equity ${eq}%`);
+  if (P.drawdown === "sell"){ eq -= 15; say("answered you would sell in a 35% fall → equity −15pts (an allocation you can hold beats an optimal one you cannot)"); }
+  else if (P.drawdown === "stop"){ eq -= 5; say("would pause investing in a fall → equity −5pts"); }
+  else if (P.drawdown === "buy"){ eq += 5; say("would buy more in a fall → equity +5pts"); }
+  const ageCap = P.age >= 65 ? 45 : P.age >= 55 ? 65 : null;
+  if (ageCap != null && eq > ageCap){
+    say(`age ${P.age >= 65 ? "65+" : "55+"} → equity capped at ${ageCap}% (down from ${Math.round(eq)}%)`);
+    eq = ageCap;
+  }
+  eq = Math.max(0, Math.min(85, Math.round(eq)));
+
+  /* --- how much of the equity may be individual stocks --- */
+  let directOfEq =
+    readiness < 25 ? 0 : readiness < 45 ? 10 : readiness < 65 ? 20 : readiness < 80 ? 30 : 40;
+  say(`readiness ${readiness} → individual stocks may be ${directOfEq}% of the equity sleeve`);
+  if (P.horizon === "lt3" && directOfEq > 0){ directOfEq = 0; say("money needed inside 3 years → no individual stocks at all"); }
+  else if (P.horizon === "3to7" && directOfEq > 20){ directOfEq = 20; say("3–7 year horizon → individual stocks capped at 20% of equity"); }
+
+  const intlOfEq = eq >= 50 ? 15 : 10;
+  const coreOfEq = 100 - directOfEq - intlOfEq;
+  const gold = eq >= 60 ? 7 : 5;
+  const debtPct = Math.max(0, 100 - eq - gold);
+
+  const alloc = [
+    {key:"core",   pct:+(eq*coreOfEq/100).toFixed(1),   color:"var(--s5)",
+     name:"India core &mdash; broad index funds",
+     why:"A Nifty 50 or Nifty 500 index fund. This is the part of the portfolio that does not depend on you being right about anything."},
+    {key:"direct", pct:+(eq*directOfEq/100).toFixed(1), color:"var(--s3)",
+     name:"India direct &mdash; individual stocks",
+     why:"The satellite. Everything below in the shortlist belongs here and nowhere else."},
+    {key:"intl",   pct:+(eq*intlOfEq/100).toFixed(1),   color:"var(--s2)",
+     name:"International equity",
+     why:"Your salary, your property and your rupee are already one country&rsquo;s bet. This is the only part of the portfolio that is not."},
+    {key:"gold",   pct:gold, color:"var(--warn)",
+     name:"Gold",
+     why:"A sovereign-gold or gold-ETF sleeve. It is not a return engine; it is what tends to hold up when Indian equity does not."},
+    {key:"debt",   pct:+debtPct.toFixed(1), color:"var(--s1)",
+     name:"Debt &mdash; EPF, PPF, debt funds",
+     why: P.retire
+       ? "Your EPF/PPF already fills part of this. If it is bigger than the number here, send new money to equity instead of adding more."
+       : "Short-duration debt funds or a PPF account. This is what you spend from in a bad year so you never sell equity at the bottom."},
+  ].filter(a => a.pct > 0.05);
+
+  /* --- the waterfall: what this month's money actually does --- */
+  const steps = [];
+  let free = P.invest || 0;
+  const take = f => { const amt = Math.min(free, f); free -= amt; return amt; };
+  let blocked = false;
+
+  if (!P.insured){
+    steps.push({tag:"now", title:"Buy term and health cover before anything else",
+      body:"One hospital admission without cover is how a long-term portfolio gets liquidated at the worst possible moment. Term cover of roughly ten times annual income, plus a family floater health policy, is a monthly expense — it comes out of spending, not out of this investment budget.",
+      amt:"Typical cost: ₹1,500–3,000 a month combined at your age"});
+    say("no insurance → flagged as step one; it is an expense line, not an allocation");
+  }
+
+  /* Cash under one month and expensive debt are both emergencies; when both are
+     true they share the surplus rather than one silently pre-empting the other. */
+  if (efMonths < 1){
+    const need = Math.max(0, expenses - P.ef);
+    const toEf = take(free * (P.debt > 0 ? 0.5 : 1));
+    steps.push({tag:"stop", title:"Under one month of cash. Stop buying equity until you have three.",
+      body:`Every rupee in equity is a rupee you may be forced to sell at a bad price. Park ${money(need)} more in a sweep account or liquid fund first — this is not conservatism, it is what lets the rest of the plan survive one bad quarter.`,
+      amt:`${money0(toEf)}/mo to cash until you reach ${money(expenses * 3)}`});
+    blocked = true;
+    say(`emergency cash under 1 month → ${P.debt > 0 ? "half" : "all"} of the monthly surplus redirected to cash`);
+  }
+
+  if (P.debt > 0 && P.debtRate >= 12){
+    const toDebt = take(free * (efMonths < 1 ? 1 : 0.75));
+    const months = monthsToClear(P.debt, P.debtRate, toDebt);
+    const monthlyInterest = P.debt * P.debtRate / 100 / 12;
+    const stuck = !isFinite(months);
+    steps.push({tag: stuck ? "stop" : "now",
+      title: stuck
+        ? `At this rate the ${p0(P.debtRate)} debt never clears`
+        : `Clear the ${p0(P.debtRate)} debt before you buy a single share`,
+      body: stuck
+        ? `The interest alone is ${money0(monthlyInterest)} a month and the most this plan can send at it is ${money0(toDebt)}. The balance grows no matter what you do inside the investing budget, so the budget is not where this gets solved: it needs lower spending, a consolidation loan at a lower rate, or a conversation with the lender. Everything else on this page is academic until it is fixed.`
+        : `Paying this down returns ${p0(P.debtRate)} a year, guaranteed, tax-free, with no drawdown and no research. Nothing in the candidate list below can promise a third of that with any certainty. This is the highest-return investment available to you, and it is not close.`,
+      amt: stuck
+        ? `${money0(toDebt)}/mo against ${money0(monthlyInterest)}/mo of interest — the gap is ${money0(monthlyInterest - toDebt)} a month`
+        : `${money0(toDebt)}/mo → clear in roughly ${months} months, interest included. The balance costs you about ${money0(monthlyInterest)} a month until then`});
+    blocked = true;
+    say(`debt ${money(P.debt)} at ${p0(P.debtRate)} ≥ 12% → ${efMonths < 1 ? "all remaining" : "75% of remaining"} surplus to repayment` +
+        (stuck ? "; payment is below the monthly interest, so the balance never clears" : `; clears in ${months} months with interest`));
+  } else if (P.debt > 0){
+    const toDebt = take(free * 0.4);
+    steps.push({tag:"next", title:`Chip away at the ${p0(P.debtRate)} debt alongside investing`,
+      body:"Below about 12% the arithmetic stops being one-sided: equity has a reasonable chance of beating this rate over your horizon, and clearing the loan has no chance of losing. Splitting the difference is defensible.",
+      amt:`${money0(toDebt)}/mo to the loan`});
+    say(`debt at ${p0(P.debtRate)} (under 12%) → 40% of remaining surplus to repayment`);
+  }
+
+  if (efMonths >= 1 && efMonths < 6){
+    const share = efMonths < 3 ? 0.5 : 0.25;
+    const toEf = take(free * share);
+    steps.push({tag: efMonths < 3 ? "now" : "next",
+      title:`Build emergency cash from ${efMonths.toFixed(1)} months to 6`,
+      body:`Six months of ${money0(expenses)} is ${money(efTarget)}. Keep it in a liquid fund or sweep FD — it is not meant to earn, it is meant to mean you never have to sell equity in a month you did not choose.`,
+      amt:`${money0(toEf)}/mo, ${money(Math.max(0, efTarget - P.ef))} still to go`});
+    say(`emergency cash ${efMonths.toFixed(1)} months → ${Math.round(share*100)}% of remaining surplus to cash`);
+  } else if (efMonths >= 6){
+    steps.push({tag:"done", title:`Emergency fund: ${efMonths.toFixed(1)} months covered`,
+      body:"Done, and it is the reason the rest of this plan can take equity risk honestly. Revisit it when your expenses rise, not when the market falls.",
+      amt:`${money(P.ef)} against ${money0(expenses)}/mo of expenses`});
+  }
+
+  if (!P.retire){
+    steps.push({tag:"next", title:"Use the tax-advantaged accounts before the taxable ones",
+      body:"EPF, PPF and NPS are dull and they are also the highest risk-adjusted return in an Indian salaried portfolio once the deduction is counted. Fill the debt allocation here first; only then use debt mutual funds.",
+      amt:"Counts toward the debt allocation below"});
+    say("no EPF/PPF/NPS running → placed ahead of taxable debt funds");
+  }
+
+  const longTerm = Math.max(0, free);
+  steps.push({tag: blocked ? "later" : "now",
+    title:"Then, and only then, the allocation below",
+    body: blocked
+      ? "The split below is the destination, not this month's instruction. Come back to it when the steps above are green — the shortlist will still be there, and so will the market."
+      : `${money0(longTerm)}/mo goes to the allocation below, ideally as an automatic instruction on salary day so the decision is made once rather than monthly.`,
+    amt: blocked ? `Currently ${money0(longTerm)}/mo reaches this step` : ""});
+
+  /* --- position sizing for the direct sleeve --- */
+  const directPct = alloc.find(a => a.key === "direct")?.pct || 0;
+  const directMonthly = longTerm * directPct / 100;
+  const directIn3y = (P.corpus * directPct / 100) + directMonthly * 36;
+  let maxNames = readiness < 45 ? 5 : readiness < 65 ? 8 : 12;
+  let names = directPct > 0 ? Math.floor(directIn3y / 30000) : 0;
+  names = Math.max(0, Math.min(maxNames, names));
+  if (directPct > 0 && names < 3 && directIn3y >= 45000) names = 3;
+  if (directPct > 0){
+    say(`direct sleeve ${p1(directPct)} of portfolio ≈ ${money0(directMonthly)}/mo → ${money(directIn3y)} over three years → ${names} positions at a ${money(30000)} minimum ticket, capped at ${maxNames} by readiness`);
+  }
+  const perPosition = names ? directIn3y / names : 0;
+  /* The cap has to leave room above equal weight or the sleeve cannot be filled
+     at all, so it is the looser of "a quarter of the sleeve" and "a fifth more
+     than equal weight". With few positions the honest cap is simply high. */
+  const equalWeight = names ? 100 / names : 0;
+  const sizing = {names, perPosition, directMonthly, directIn3y, maxNames, equalWeight,
+    tranche: perPosition / 3,
+    maxWeight: names ? Math.round(Math.max(equalWeight * 1.25, Math.min(25, 140 / names))) : 0,
+    sectorCap: Math.max(2, Math.ceil(names / 4))};
+
+  /* A direct allocation that funds no positions is not an allocation. Rather
+     than print a rupee figure against a sleeve the plan cannot actually open,
+     fold it into the index core and say so. */
+  let foldedDirect = 0;
+  if (directPct > 0 && names === 0){
+    const d = alloc.find(a => a.key === "direct");
+    const core = alloc.find(a => a.key === "core");
+    if (d && core){
+      foldedDirect = d.pct;
+      core.pct = +(core.pct + d.pct).toFixed(1);
+      core.why += ` The ${p1(d.pct)} that your profile would allow in individual stocks
+        is here instead: at ${money0(directMonthly)} a month it cannot fund even one
+        position worth holding, and a token stake in a business you will not follow is
+        worse than an index unit in every respect.`;
+      alloc.splice(alloc.indexOf(d), 1);
+      say(`direct sleeve funds 0 positions at the ${money(30000)} minimum ticket → ${p1(d.pct)} folded into the index core`);
+    }
+  }
+
+  /* --- how the ranking is tilted for this profile --- */
+  const w = {dur:34, qual:24, val:20, grw:14, hlth:8};
+  const tilts = [];
+  if (horizonY >= 15){ w.dur += 4; w.grw += 3; w.val -= 7;
+    tilts.push("a 15-year horizon buys durability and lets valuation matter less"); }
+  else if (horizonY <= 5){ w.val += 8; w.grw -= 4; w.dur -= 4;
+    tilts.push("a horizon this short makes the entry price matter far more than the compounding"); }
+  if (readiness < 45){ w.hlth += 5; w.qual += 2; w.grw -= 5; w.val -= 2;
+    tilts.push("early experience means balance-sheet safety is worth more to you than growth"); }
+  if (P.drawdown === "sell" || P.drawdown === "stop"){ w.hlth += 4; w.grw -= 4;
+    tilts.push("you told me you sell in falls, so the ranking leans away from names that fall hardest"); }
+  for (const k in w) w[k] = Math.max(0, w[k]);
+  const wsum = Object.values(w).reduce((a,b) => a+b, 0);
+  for (const k in w) w[k] = +(w[k] / wsum * 100).toFixed(1);
+  if (tilts.length) say(`ranking re-weighted for you: ${Object.entries(w).map(([k,v]) => k+" "+v+"%").join(", ")}`);
+
+  return {P, expenses, estimated, savingsRate, efMonths, efTarget, horizonY, readiness,
+          eq, directOfEq, alloc, steps, blocked, longTerm, sizing, w, tilts,
+          foldedDirect, trace:T};
+}
+
+/* ---------- shortlist ---------- */
+function rescoreWith(st, w){
+  const map = {dur:"dur", qual:"qual", val:"val", grw:"grw", hlth:"hlth"};
+  let num = 0, den = 0;
+  for (const k in map){
+    const v = st.sc?.[k];
+    if (v == null || !w[k]) continue;
+    num += v * w[k]; den += w[k];
+  }
+  return den ? +(num/den).toFixed(1) : null;
+}
+
+function shortlist(plan){
+  const {readiness, sizing, w} = plan;
+  /* The unfiltered set is reserved for the top readiness band — the same bar
+     that unlocks the largest direct sleeve. Someone three years in should not
+     be handed low-confidence names just because they clear the middle tier. */
+  const tier = readiness < 45 ? "A" : readiness < 80 ? "B" : "C";
+  /* `listed` is days of price history, capped by the download window, so 480 is
+     "has traded through two full years" — the same bar the confidence flag uses.
+     Without it a three-month-old listing with flattering numbers walks straight
+     into a beginner's shortlist. */
+  const gate = {
+    A: {conf:["high"], roeMin:12, de:60, pe:40, rc5:5, mc:60000, listed:480, cc:0.6, sound:true,
+        label:"high confidence only, ₹60,000cr and above, low leverage, no shrinking revenue, two full years of trading, profits backed by cash and returns not in decline"},
+    B: {conf:["high","medium"], roeMin:10, de:90, pe:55, rc5:3, mc:35000, listed:480, cc:0.6, sound:true,
+        label:"high or medium confidence, ₹35,000cr and above, two full years of trading, profits backed by cash and returns not in decline"},
+    C: {conf:["high","medium","low"], roeMin:8, de:120, pe:70, rc5:0, mc:20000, listed:0, cc:0, sound:false,
+        label:"the full candidate set, filtered only for obvious damage"},
+  }[tier];
+
+  /* Two of the scan's own concern flags are promoted to hard filters for the
+     safer tiers: a business whose returns are falling away, or whose profits
+     are not arriving as cash, does not belong in a first direct portfolio
+     however well the composite scores. Same thresholds the concerns use. */
+  const declining = st => Array.isArray(st.roeSeries) && st.roeSeries.length >= 3
+    && st.roeSeries.at(-1) < st.roeSeries[0] * 0.7;
+
+  const eligible = DATA.stocks.filter(st =>
+       gate.conf.includes(st.conf)
+    && (st.roeMin == null || st.roeMin >= gate.roeMin)
+    && (st.de == null || st.de <= gate.de)
+    && (st.pe == null || st.pe <= gate.pe)
+    && (st.rc5 == null || st.rc5 >= gate.rc5)
+    && (st.mc == null || st.mc >= gate.mc)
+    && (st.listed == null || Number(st.listed) >= gate.listed)
+    && (st.cc == null || st.cc >= gate.cc)
+    && (!gate.sound || !declining(st))
+  ).map(st => ({...st, _w: rescoreWith(st, w) ?? st.score}))
+   .sort((a,b) => (b._w ?? -1) - (a._w ?? -1));
+
+  /* Greedy pick with a sector cap: a shortlist of eight financials is one
+     position wearing eight tickers. When the plan funds no positions at all we
+     still show a handful to follow — that is the point of a watchlist. */
+  const want = sizing.names || 5;
+  const picks = [], perSector = {};
+  for (const st of eligible){
+    if (picks.length >= want) break;
+    const sec = st.sec || "Unknown";
+    if ((perSector[sec] || 0) >= sizing.sectorCap) continue;
+    perSector[sec] = (perSector[sec] || 0) + 1;
+    picks.push(st);
+  }
+  const skipped = eligible.length - picks.length;
+  return {picks, tier, gate, eligible: eligible.length, skipped, perSector};
+}
+
+/* ---------- projection ---------- */
+function fv(monthly, lump, years, rate){
+  const i = rate / 12, n = years * 12;
+  const growth = Math.pow(1 + i, n);
+  return lump * growth + (i ? monthly * (growth - 1) / i * (1 + i) : monthly * n);
+}
+
+/* ==================================================================
+   Rendering
+   ================================================================== */
+function briefParagraphs(plan, sl){
+  const {P, savingsRate, efMonths, readiness, expenses} = plan;
+  const out = [];
+
+  if (!P.invest){
+    out.push(`You have told me you invest <strong>nothing</strong> each month, on
+      ${money0(P.income)} of take-home pay. That is the finding, and no allocation or
+      shortlist changes it: with no monthly contribution the rest of this page is a
+      description of a portfolio you do not yet have. The work is on the spending side
+      — find the first ${money0(Math.max(2000, Math.round(P.income * 0.05 / 500) * 500))}
+      a month, automate it on salary day, and come back. Everything below assumes you
+      have.`);
+  } else {
+    out.push(`You are putting <strong>${money0(P.invest)} a month</strong> aside on
+      ${money0(P.income)} of take-home pay — a savings rate of
+      <strong>${p0(savingsRate)}</strong>.
+      ${savingsRate >= 30 ? "That is the strongest number on this page, and it will do more for you over the next decade than any stock on the list below."
+      : savingsRate >= 15 ? "That is a respectable rate. Raising it by five points would move your outcome more reliably than improving your stock selection ever will."
+      : "That rate, not your stock picking, is the binding constraint on where you end up. Fixing it is unglamorous and it dominates everything else in this document."}`);
+  }
+
+  if (!P.insured){
+    out.push(`Before allocation: <strong>you have not confirmed term and health
+      cover.</strong> I am not going to discuss equity selection with someone one
+      hospital bill away from liquidating the portfolio. Fix that this month; it is a
+      spending decision, not an investing one.`);
+  }
+  if (P.debt > 0 && P.debtRate >= 12){
+    const interest = P.debt * P.debtRate / 100 / 12;
+    out.push(`You are carrying <strong>${money(P.debt)} at ${p0(P.debtRate)}</strong>,
+      which costs you <strong>${money0(interest)} a month</strong> before you invest a
+      rupee. Retiring it is a guaranteed, tax-free ${p0(P.debtRate)} with no drawdown and
+      no research. The median candidate on this page has grown profits at
+      ${p1(median(DATA.stocks.map(s => s.pc5)))} a year and could still halve on you.
+      Buying equities while that balance revolves is borrowing at ${p0(P.debtRate)} to
+      earn maybe twelve.
+      ${interest >= P.invest
+        ? `Note the size of that interest against the ${money0(P.invest)} you invest each month: the debt is currently growing faster than you can fund it, and no allocation below fixes that.`
+        : "Clear it first."}`);
+  }
+  if (efMonths < 6){
+    out.push(`Your emergency cash covers <strong>${efMonths.toFixed(1)} months</strong>
+      of ${money0(expenses)} expenses.
+      ${efMonths < 3 ? "Under three months, equity is not an investment, it is a bet on nothing going wrong."
+      : "Getting to six is the difference between choosing when you sell and having the month choose for you."}`);
+  }
+
+  const dpct = plan.alloc.find(a => a.key === "direct")?.pct || 0;
+  if (plan.foldedDirect){
+    out.push(`On construction: your answers would allow
+      <strong>${p1(plan.foldedDirect)} of the portfolio in individual stocks</strong>,
+      but at ${money0(plan.sizing.directMonthly)} a month that sleeve cannot fund a
+      single position worth holding. Below roughly ${money(30000)} a name you are paying
+      full attention costs for a stake too small to matter, so I have put that share in
+      the index core instead. This is an arithmetic constraint, not a judgement on your
+      ability — it lifts the moment the monthly amount does.`);
+  } else if (dpct === 0 && P.horizon === "lt3"){
+    out.push(`On construction: <strong>money you need inside three years does not
+      belong in equities at all</strong>, let alone in a handful of individual names.
+      Three years is not long enough to be confident of riding out a bad one, and being
+      forced to sell into a fall is not a risk worth taking for a few extra points.
+      The allocation below is deliberately dull: ${p0(plan.eq)} equity, the rest in debt
+      and gold. Come back to the stock side when this money has a longer job to do, or
+      when a different pot of money does.`);
+  } else if (dpct === 0){
+    out.push(`On construction: <strong>none of your equity should be in individual
+      stocks yet</strong> — you have ${EXP_LABEL[P.experience]} and told me you would
+      ${P.drawdown === "sell" ? "sell in a 35% fall" : P.drawdown === "stop" ? "stop investing in a 35% fall" : "not know what you would do in a 35% fall"}.
+      That is a real answer, not a stalling one. Run the index allocation below for four
+      quarters, watch how you behave through one bad one, and then revisit this. The
+      shortlist is printed anyway so you can follow the names and see how the reasoning
+      ages before any money is involved.`);
+  } else {
+    out.push(`On construction: <strong>${p0(plan.eq)} of the long-term portfolio in
+      equity, of which ${p0(plan.directOfEq)} may be individual stocks</strong> —
+      ${p1(dpct)} of the whole. At ${money0(plan.longTerm)} a month reaching the
+      allocation, that funds
+      <strong>${sl.picks.length ? sl.picks.length : plan.sizing.names} positions of
+      about ${money(plan.sizing.perPosition)}</strong> built over three years. Fewer,
+      larger positions you can actually follow beat twenty you cannot name the
+      business model of.`);
+  }
+
+  out.push(`The honest limit: everything above came from one short form. It knows
+    nothing about your job security, your family&rsquo;s claims on your money, a
+    property you are saving towards, your tax position, or how you actually behaved the
+    last time the market fell. On the stocks it knows even less &mdash; it cannot see
+    governance, promoter pledges, related-party dealings or the reason a business earns
+    what it earns. Use it to structure the decision, not to make it.`);
+  return out;
+}
+
+function median(arr){
+  const a = arr.filter(v => v != null && isFinite(v)).sort((x,y) => x-y);
+  return a.length ? a[Math.floor(a.length/2)] : null;
+}
+
+function render(plan){
+  const sl = shortlist(plan);
+  const P = plan.P;
+  const S = plan.sizing;
+  const out = [];
+
+  /* --- the brief --- */
+  out.push(`<div class="brief"><div class="by">The brief &middot; generated from your
+    answers</div>${briefParagraphs(plan, sl).map(t => `<p>${t}</p>`).join("")}</div>`);
+
+  /* --- order of operations --- */
+  out.push(`<h3 class="subhead">Order of operations</h3>`);
+  out.push(`<div class="steps">${plan.steps.map((s,i) => `
+    <div class="step">
+      <span class="no">${i+1}</span>
+      <div><h4>${s.title}</h4><p>${s.body}</p>
+        ${s.amt ? `<div class="amt">${s.amt}</div>` : ""}</div>
+      <span class="tag ${s.tag}">${{done:"done", now:"do now", next:"next",
+        later:"later", stop:"stop"}[s.tag]}</span>
+    </div>`).join("")}</div>`);
+
+  /* --- allocation --- */
+  /* Blocked does not mean nothing reaches the allocation — the waterfall only
+     diverts a share of it. Showing zero here contradicted the sizing tiles. */
+  const per = plan.longTerm;
+  out.push(`<h3 class="subhead">The allocation${plan.blocked ? " — once the steps above are clear" : ""}</h3>`);
+  if (plan.blocked){
+    out.push(`<div class="note-band">${per > 0
+      ? `<strong>The percentages are the destination; the rupee figures are this
+         month.</strong> Only ${money0(per)} of your ${money0(P.invest)} reaches this
+         stage while the steps above are outstanding — the split is right, the amount
+         grows as they clear.`
+      : `<strong>This is the destination, not this month's instruction.</strong> Nothing
+         reaches this stage yet: the steps above take everything you have to give.
+         Come back to these percentages as they turn green.`}</div>`);
+  }
+  out.push(`<div class="allocbar">${plan.alloc.map(a =>
+    `<i style="width:${a.pct}%;background:${a.color}" title="${a.name.replace(/&mdash;/g,"—")} ${a.pct}%"></i>`).join("")}</div>`);
+  out.push(`<div class="alist">${plan.alloc.map(a => `
+    <div class="arow">
+      <span class="sw" style="background:${a.color}"></span>
+      <span class="nm">${a.name}<span>${a.why}</span></span>
+      <span class="pc">${p1(a.pct)}</span>
+      <span class="rs">${per > 0 ? money0(per * a.pct / 100) + "/mo" : "—"}</span>
+    </div>`).join("")}</div>`);
+  out.push(`<p class="privacy" style="margin-top:10px;max-width:78ch">Percentages are of
+    the long-term portfolio, emergency cash excluded.
+    ${per > 0
+      ? `Rupee figures split the ${money0(per)} a month that reaches this stage.`
+      : `Nothing reaches this stage yet, so there are no rupee figures to show.`}
+    Rebalance once a year, on a date you pick in advance, not when something feels
+    wrong.</p>`);
+
+  /* --- position sizing --- */
+  if (S.names > 0){
+    out.push(`<h3 class="subhead">Position sizing</h3>`);
+    out.push(`<div class="sizing">${[
+      ["Positions", S.names, `capped at ${S.maxNames} by your readiness score`],
+      ["Per position", money(S.perPosition), "target size at full weight, over 3 years"],
+      ["Per tranche", money(S.tranche), "buy each name in three parts, a quarter apart"],
+      ["Max single name", S.maxWeight + "%", `of the direct sleeve — equal weight is ${p0(S.equalWeight)}`],
+      ["Max per sector", S.sectorCap, "names, so the sleeve is not one bet"],
+      ["Into stocks", money0(S.directMonthly) + "/mo", "of your monthly investing"],
+    ].map(([k,v,sub]) => `<div class="stat"><div class="k">${k}</div>
+      <div class="v num">${v}</div><div class="sub">${sub}</div></div>`).join("")}</div>`);
+  }
+
+  /* --- shortlist --- */
+  out.push(`<h3 class="subhead">Names worth your research time</h3>`);
+  if (S.names === 0){
+    out.push(`<div class="note-band"><strong>Nothing here is for you to buy yet.</strong>
+      Your plan puts nothing in individual stocks. The list below is the top of the scan
+      under a weighting tilted for your profile — printed so you can follow a few names
+      through a couple of results seasons at zero cost. Watching a thesis age before
+      money is involved is the cheapest education available.</div>`);
+  } else if (plan.blocked){
+    out.push(`<div class="note-band"><strong>For later, not for this month.</strong>
+      The steps above still take priority. Sizes shown assume the sleeve is fully
+      funded, three years out.</div>`);
+  }
+  if (plan.tilts.length){
+    out.push(`<div class="note-band calm">The ranking below is re-weighted for you —
+      ${Object.entries(plan.w).map(([k,v]) =>
+        `${{dur:"durability", qual:"quality", val:"valuation", grw:"growth", hlth:"health"}[k]}
+         ${v}%`).join(", ")} — because ${plan.tilts.join("; ")}.</div>`);
+  }
+  out.push(`<p class="privacy" style="margin:0 0 12px;max-width:78ch">Filter applied:
+    ${sl.gate.label}. ${sl.eligible} of ${DATA.stocks.length} candidates passed;
+    ${sl.picks.length} shown${sl.picks.length ? `, no more than ${S.sectorCap || 2} from any one sector` : ""}.</p>`);
+
+  if (!sl.picks.length){
+    out.push(`<div class="empty">No candidate in today's scan clears the filter your
+      profile implies. That is a real result, not a bug — it means the safe end of this
+      list is thinner than usual. The index allocation above does not depend on it.</div>`);
+  } else {
+    out.push(`<div class="picks">${sl.picks.map((st,i) => {
+      const alloc = S.perPosition;
+      return `<article class="pick">
+        <div>
+          <div class="tick">${esc(st.s)}</div>
+          <div class="co">${esc(st.n || "")}</div>
+          <div class="sec">${esc(st.sec || "—")} &middot; score ${nf(st._w,1)} &middot;
+            ${esc(st.conf || "low")} confidence</div>
+        </div>
+        <div class="alloc">
+          ${alloc ? `<b>${money(alloc)}</b><span>target, in ${money(S.tranche)} tranches</span>`
+                  : `<b>—</b><span>watch only</span>`}
+        </div>
+        <div class="lines">
+          ${(st.why || []).slice(0,2).map(t =>
+            `<div class="up"><span class="g">+</span><span>${esc(t)}</span></div>`).join("")}
+          ${(st.risk || []).length
+            ? (st.risk).slice(0,2).map(t =>
+                `<div class="dn"><span class="g">−</span><span>${esc(t)}</span></div>`).join("")
+            : `<div class="dn"><span class="g">−</span><span>No automated flag fired.
+                That is absence of evidence, not evidence of absence — check the
+                promoter pledge and related-party notes yourself.</span></div>`}
+        </div>
+      </article>`;
+    }).join("")}</div>`);
+  }
+
+  /* --- rules --- */
+  out.push(`<h3 class="subhead">Rules to write down now, while nothing is going wrong</h3>`);
+  const rules = [];
+  if (S.names > 0){
+    rules.push(`Buy each position in <b>three tranches of ${money(S.tranche)}</b>, roughly a quarter apart. You will not pick the bottom; staging means you do not need to.`);
+    rules.push(`No single name above <b>${S.maxWeight}% of the direct sleeve</b>. Equal weight across ${S.names} positions is ${p0(S.equalWeight)}, so a winner may run to about <b>${(S.maxWeight / S.equalWeight).toFixed(1)}×</b> its starting weight before you trim it back to size. That is not a view on the company, it is a view on ruin.`);
+    rules.push(`No more than <b>${S.sectorCap} names in one sector</b>. Indian screens built on return on equity over-select financials by construction; the cap is what stops the shortlist becoming one position.`);
+  }
+  const G = DATA.gates || {};
+  rules.push(`Sell on the <b>thesis breaking</b>, never on the price falling: average return on equity below <b>${nf(Number(G.min_roe_avg) || 12, 0)}%</b> for two consecutive years, debt-to-equity through <b>${nf(Number(G.max_debt_to_equity) || 150, 0)}</b>, an auditor resigning, promoter shares getting pledged, or the reason you bought it turning out to be wrong. Those first two are the scan&rsquo;s own gates — a holding that would no longer pass the filter that found it has told you something.`);
+  rules.push(`Review <b>${P.time === "lt1" || P.time === "1to3" ? "twice a year, after the annual report" : "each quarter, when results land"}</b> — and only then. Price checks between reviews change nothing except your blood pressure.`);
+  if (P.freq === "timing"){
+    rules.push(`You said you wait for dips. <b>Automate the investment on salary day instead.</b> Waiting for a better price is a forecast, and it is the forecast that most reliably costs Indian retail investors their first decade.`);
+  } else if (P.freq === "lumpy" || P.freq === "manual"){
+    rules.push(`Move the monthly investment to an <b>automatic instruction on salary day</b>. Manual investing quietly becomes seasonal investing, and the months you skip are the cheap ones.`);
+  }
+  rules.push(`Rebalance <b>once a year on a fixed date</b>. Selling what rose to buy what did not will feel wrong every single time, which is roughly why it works.`);
+  out.push(`<ul class="rules">${rules.map(r =>
+    `<li><span class="g">▸</span><span>${r}</span></li>`).join("")}</ul>`);
+
+  /* --- projection --- */
+  out.push(`<h3 class="subhead">Where this ends up, arithmetically</h3>`);
+  const yrs = [5, 10, plan.horizonY].filter((v,i,a) => a.indexOf(v) === i && v > 0).sort((a,b) => a-b);
+  const lump = P.corpus || 0;
+  out.push(`<div class="projwrap"><table class="proj">
+    <thead><tr><th>If long-run returns are</th>${yrs.map(y =>
+      `<th>after ${y} yr${y===1?"":"s"}</th>`).join("")}</tr></thead>
+    <tbody>${[["8% a year", .08], ["11% a year", .11], ["14% a year", .14]].map(([lab, r]) =>
+      `<tr><td>${lab}</td>${yrs.map(y =>
+        `<td>${money(fv(plan.longTerm || P.invest, lump, y, r))}</td>`).join("")}</tr>`).join("")}
+      <tr><td>11%, in today&rsquo;s money</td>${yrs.map(y =>
+        `<td>${money(fv(plan.longTerm || P.invest, lump, y, .11) / Math.pow(1.055, y))}</td>`).join("")}</tr>
+    </tbody></table></div>`);
+  out.push(`<p class="privacy" style="margin-top:10px;max-width:78ch">On
+    ${money0(plan.longTerm || P.invest)} a month plus ${money(lump)} already invested.
+    Nothing compounds this smoothly: the same 11% average arrives as several years of
+    20% and one of −35%, and the last row is the only one that buys anything, because
+    inflation takes the rest.</p>`);
+
+  /* --- trace --- */
+  out.push(`<details class="trace"><summary>Every rule that fired to produce this plan
+    (${plan.trace.length})</summary><ol>${plan.trace.map(t =>
+    `<li>${esc(t)}</li>`).join("")}</ol></details>`);
+
+  out.push(`<div class="pactions" style="border:0">
+    <button type="button" class="btn ghost" id="pedit">Change my answers</button>
+    <button type="button" class="btn ghost" id="pcopy">Copy plan as text</button>
+    <span class="privacy" id="pcopied"></span></div>`);
+
+  const host = el("planout");
+  host.innerHTML = out.join("");
+  host.classList.remove("hide");
+  el("pedit").onclick = () => { form.classList.remove("hide");
+    form.scrollIntoView({behavior:"smooth", block:"start"}); };
+  el("pcopy").onclick = async () => {
+    try { await navigator.clipboard.writeText(host.innerText);
+      el("pcopied").textContent = "Copied."; }
+    catch(e){ el("pcopied").textContent = "Copy failed — select the text instead."; }
+  };
+  renderLessons(plan);
+}
+
+/* ==================================================================
+   Lessons
+   ================================================================== */
+const LESSONS = [
+  {t:"You are buying a business, not a ticker",
+   for:["none","funds"],
+   body:`<p>A share is a fractional claim on a company&rsquo;s future profits. That
+     sounds obvious and almost nobody behaves as if it were true. The price on your
+     screen is what the last buyer and seller agreed on this afternoon; the value is
+     what the business will earn and hand back over decades.</p>
+     <p>The practical test: <strong>if the exchange closed for five years, would you
+     still want to own this?</strong> If the answer depends on the price chart, you are
+     not investing in the business, you are renting a position in a queue. Every metric
+     in this scan — return on equity, cash conversion, margin trend — exists to answer
+     that one question about the business behind the ticker.</p>`},
+
+  {t:"Your savings rate beats your stock picking, and it is not close",
+   for:["none","funds","some"],
+   personal:(P, plan) => {
+     const yrs = Math.max(5, plan.horizonY), m = plan.longTerm || P.invest, c = P.corpus || 0;
+     const better = fv(m, c, yrs, .13) - fv(m, c, yrs, .11);
+     const more   = fv(m + 5000, c, yrs, .11) - fv(m, c, yrs, .11);
+     return `Over ${yrs} years, being <b>two percentage points a better investor</b>
+       (11% → 13%) adds about <b>${money(better)}</b>. Investing <b>₹5,000 more a
+       month</b> at the same 11% adds about <b>${money(more)}</b>.
+       ${more > better ? "The second is larger — and it is the one entirely within your control."
+       : "Here the return edge wins on paper; note that you can guarantee the extra ₹5,000 and cannot guarantee the two points."}`;
+   },
+   body:`<p>Two extra percentage points of annual return is an enormous edge —
+     professional managers build careers on less and most never sustain it. An extra
+     few thousand rupees a month is a decision you can make on a Sunday and automate on
+     Monday.</p>
+     <p>Early on, the second dominates because your contributions are large relative to
+     your portfolio. The crossover comes later, usually a decade in, once the corpus is
+     big enough that returns move it more than deposits do. <strong>Until then, the
+     highest-return activity available to you is raising the amount, not improving the
+     selection.</strong> This page cannot help with that, which is exactly why it is
+     the first thing worth saying.</p>`},
+
+  {t:"Why the index is the default, and the burden of proof is on you",
+   for:["none","funds","some"],
+   body:`<p>An index fund buys the whole market at a cost of a few basis points and
+     never has a bad quarter of judgement. It is not a compromise; it is the benchmark
+     every active decision has to beat <em>after</em> costs, taxes and your own
+     behaviour.</p>
+     <p>Most active funds, in most markets, over most long periods, do not clear that
+     bar. Individual investors do worse than the funds they hold, because they buy after
+     rises and sell after falls. That is the base rate you are betting against when you
+     buy a single stock.</p>
+     <p>Which is why the allocation above is <strong>core-and-satellite</strong>: an
+     index core that guarantees you the market&rsquo;s return, and a small satellite
+     where being wrong is survivable. If your satellite trails the index for three
+     years, that is information — it is telling you the core deserves a larger share.</p>`},
+
+  {t:"Compounding is arithmetic; the hard part is not interrupting it",
+   for:["none","funds"],
+   personal:(P, plan) => {
+     const m = plan.longTerm || P.invest;
+     const a = fv(m, P.corpus||0, plan.horizonY, .11);
+     const b = fv(m, P.corpus||0, Math.max(1, plan.horizonY - 3), .11);
+     return `On your numbers, ${plan.horizonY} years at 11% gives about <b>${money(a)}</b>.
+       Starting three years later, or stopping for three years in the middle, gives about
+       <b>${money(b)}</b> — a gap of <b>${money(a-b)}</b> for three years of hesitation.`;
+   },
+   body:`<p>The formula does the work; you only have to not stop it. The largest returns
+     in any compounding series come from the final years, when the base is biggest —
+     which means every interruption early costs you the fat end, not the thin end.</p>
+     <p>Interruptions are rarely dramatic. They are a paused SIP during a scary quarter,
+     a withdrawal for a car, a year of &ldquo;waiting for clarity&rdquo;. The emergency
+     fund and the insurance in the plan above exist for exactly one reason: to make sure
+     the interruption never has to happen.</p>`},
+
+  {t:"Position sizing, and the arithmetic of ruin",
+   for:["some","lots"],
+   personal:(P, plan) => {
+     const S = plan.sizing;
+     if (!S.names) return null;
+     return `Your plan holds <b>${S.names} positions of about ${money(S.perPosition)}</b>.
+       One of them going to zero costs you <b>${p1(100/S.names)}</b> of the direct sleeve
+       and <b>${p1((plan.alloc.find(a=>a.key==="direct")?.pct||0)/S.names)}</b> of the
+       whole portfolio. That is the number that lets you hold through the fear.`;
+   },
+   body:`<p>A 50% loss requires a 100% gain to recover. A 70% loss requires 233%. Losses
+     and gains are not symmetric, so the first job of position sizing is not maximising
+     the good case, it is making the bad case survivable.</p>
+     <p>The failure mode is never &ldquo;I owned a bad company&rdquo;. Everyone owns bad
+     companies eventually. The failure mode is <strong>owning too much of one</strong>,
+     usually because it worked and you let it run, or because conviction rose with the
+     price. A written cap, set before you are emotionally invested, is the only defence
+     that survives contact with a rising stock.</p>`},
+
+  {t:"Return on equity: the number this whole scan is built on",
+   for:["funds","some","lots"],
+   body:`<p>Return on equity is profit divided by shareholders&rsquo; funds — how much
+     the business earns on the capital its owners have left in it. A company earning 25%
+     on equity can grow a quarter faster each year without asking anyone for money. One
+     earning 8% has to keep raising capital or keep shrinking.</p>
+     <p>Two warnings. <strong>Leverage fakes it:</strong> the same profit on a thinner
+     equity base gives a higher ROE, so a bank or an NBFC at 18% is not comparable to a
+     debt-free software firm at 18%. That is why debt-to-equity sits next to ROE in every
+     view here. <strong>And one year says nothing:</strong> this scan uses the average,
+     the worst year and the volatility across four to five years, because a business that
+     earned 25% every year and one that averaged 25% through a single spike look
+     identical in a snapshot and are not remotely the same asset.</p>`},
+
+  {t:"What a price-to-earnings ratio actually assumes",
+   for:["funds","some","lots"],
+   personal:() => {
+     const m = median(DATA.stocks.map(s => s.pe));
+     if (m == null) return null;
+     return `The median candidate on this page trades at <b>${nf(m,1)}× earnings</b> —
+       an earnings yield of <b>${p1(100/m)}</b> before any growth. Compare that with what
+       a fixed deposit pays you for taking no equity risk at all, and you can see exactly
+       how much growth the price is quietly assuming.`;
+   },
+   body:`<p>A P/E of 40 is not &ldquo;expensive&rdquo; and a P/E of 12 is not
+     &ldquo;cheap&rdquo;. Each is a statement about the future: at 40× you are paying
+     forty years of current earnings, so the price only makes sense if those earnings
+     grow substantially and durably. At 12× the market is saying it doubts they will.</p>
+     <p>The useful exercise is to reverse it. Ask what growth rate, for how many years,
+     justifies the current price — then ask whether this specific business, with this
+     specific competition, can deliver it. Most of the time the honest answer at very
+     high multiples is <em>it has to execute perfectly for a decade</em>, which is a
+     thing that sometimes happens and is never the base case.</p>`},
+
+  {t:"Cyclicals lie, and they lie loudest at the top",
+   for:["some","lots"],
+   body:`<p>A commodity producer at the peak of its cycle shows record profits, a huge
+     return on equity, expanding margins and a single-digit P/E all at once. Every
+     quality-and-value screen ever written falls in love with it — about six months
+     before earnings collapse and the &ldquo;cheap&rdquo; P/E turns out to have been
+     computed on peak earnings that will not repeat.</p>
+     <p>This scan drops some of them by measuring return on equity across several years
+     rather than one, but it cannot tell a structurally excellent business from a
+     cyclical at the top. When a metals, energy, shipping, sugar or commodity-chemicals
+     name ranks well, <strong>assume you are looking at the cycle until you have proved
+     otherwise</strong> — check what the same company earned five and eight years ago,
+     not just last year.</p>`},
+
+  {t:"Drawdowns are the price of admission, not a sign something broke",
+   for:["none","funds","some","lots"],
+   personal:(P, plan) => P.drawdown === "sell" || P.drawdown === "stop" || P.drawdown === "unsure"
+     ? `You answered that a 35% fall would make you
+        <b>${P.drawdown === "sell" ? "sell" : P.drawdown === "stop" ? "stop investing" : "act unpredictably"}</b>.
+        That answer is the reason the plan above holds <b>${p0(plan.eq)} in equity</b>
+        rather than more, and keeps
+        <b>${p0(100 - plan.eq)}</b> in gold and debt — the mix is sized so you are never
+        forced to test the answer. A 35% fall on that allocation shows up as a
+        <b>${p0(35 * plan.eq / 100)}</b> fall in the whole portfolio.`
+     : null,
+   body:`<p>Indian equities have fallen 30% or more several times in the last thirty
+     years, and every single long-term holder who ended up wealthy sat through all of
+     them. The declines were not the failure of the strategy, they were the strategy: the
+     returns are compensation for accepting exactly this.</p>
+     <p>What separates outcomes is not who predicted the falls. It is who kept buying
+     through them. That is a function of allocation and cash, not courage —
+     <strong>which is why the honest answer to the drawdown question above changes your
+     allocation rather than earning you a lecture.</strong> An 80% equity portfolio you
+     abandon at the bottom is strictly worse than a 50% one you hold.</p>`},
+
+  {t:"Costs and taxes: the returns you keep",
+   for:["funds","some","lots"],
+   body:`<p>A 1.5% expense ratio against a 0.2% index fund is 1.3% a year, compounded,
+     forever — over twenty-five years that is a meaningful fraction of the final corpus,
+     paid regardless of performance. Costs are the only part of your return that is
+     certain in advance.</p>
+     <p>In India, equity held over a year is taxed as long-term capital gains and equity
+     sold sooner is taxed at the higher short-term rate, with a modest annual exemption
+     on long-term gains. <strong>Rates and the exemption change with almost every Budget
+     — check the current ones before you act, not the numbers you remember.</strong> The
+     durable point survives every Budget: churning converts long-term gains into
+     short-term ones and hands the difference to the exchequer. A holding period measured
+     in years is a tax strategy as well as an investment one.</p>`},
+
+  {t:"When to sell, decided before you own it",
+   for:["some","lots"],
+   body:`<p>Write the sell conditions on the day you buy, when you are calm and have no
+     position to defend. Three legitimate reasons: <strong>the thesis broke</strong>
+     (the returns, margins or balance sheet you bought have deteriorated for long enough
+     that it is not noise), <strong>the position outgrew its cap</strong>, or
+     <strong>you need the money</strong> for the purpose you were saving for.</p>
+     <p>&ldquo;It fell 20%&rdquo; is not on the list. Neither is &ldquo;it doubled&rdquo;.
+     A falling price is sometimes information about the business and is more often
+     information about other people&rsquo;s liquidity; the way to tell them apart is to
+     read the results, not the chart. The one thing you must never do is invent a new
+     reason to hold after the original one has been disproved.</p>`},
+
+  {t:"What no screen can see, including this one",
+   for:["none","funds","some","lots"],
+   body:`<p>Governance has destroyed more Indian portfolios than bad ratios ever have,
+     and none of it appears in the numbers here. Promoter shares pledged against loans,
+     related-party transactions moving money to entities the promoter also owns, auditors
+     resigning mid-year, accounting policies that quietly change — all invisible to Yahoo
+     Finance, all findable in the annual report and the exchange filings in an
+     afternoon.</p>
+     <p>Nor can any screen tell you <em>why</em> a business earns what it earns. A
+     durable 30% return on equity protected by a brand, a network or a regulator, and a
+     30% about to meet a well-funded competitor, are the same row in this table. That
+     question — what stops someone else from taking these profits — is the entire job,
+     and it is the part that has to be done by reading, by you.</p>`},
+];
+
+function renderLessons(plan){
+  const P = plan ? plan.P : null;
+  const host = el("lessons");
+  const starts = P ? LESSONS.filter(l => l.for.includes(P.experience)) : [];
+  host.innerHTML = LESSONS.map((l, i) => {
+    let yours = null;
+    if (plan && l.personal){
+      try { yours = l.personal(P, plan); } catch(e){ yours = null; }
+    }
+    const start = starts.includes(l);
+    return `<details class="lesson"${i === 0 ? " open" : ""}>
+      <summary>
+        <span class="ln">${String(i+1).padStart(2,"0")}</span>
+        <span class="lt">${l.t}</span>
+        ${start ? `<span class="tag now">start here</span>` : ""}
+      </summary>
+      <div class="body">
+        ${yours ? `<p class="yours">${yours}</p>` : ""}
+        ${l.body}
+      </div>
+    </details>`;
+  }).join("");
+}
+
+/* ==================================================================
+   Wiring
+   ================================================================== */
+function build(save){
+  const P = readForm();
+  const err = el("perr");
+  const problems = [];
+  if (!P.income || P.income <= 0) problems.push("a monthly take-home figure");
+  if (P.invest == null || P.invest < 0) problems.push("a monthly investing figure");
+  if (P.invest > P.income) problems.push("an investing amount at or below your income");
+  if (problems.length){
+    err.textContent = "I need " + problems.join(", and ") + " before this means anything.";
+    err.classList.remove("hide");
+    return;
+  }
+  err.classList.add("hide");
+  if (save) store.save(P);
+  const plan = compute(P);
+  render(plan);
+  form.classList.add("hide");
+  el("planout").scrollIntoView({behavior:"smooth", block:"start"});
+}
+
+/* This fragment can sit anywhere in the page, so it waits for the dashboard's
+   own script — the one that defines DATA and the shared formatters — to have
+   run, rather than assuming it appears above this one. */
+function boot(){
+  if (typeof DATA === "undefined") return;
+
+  form.addEventListener("submit", e => { e.preventDefault(); build(true); });
+  el("pclear").addEventListener("click", () => {
+    store.clear();
+    form.reset();
+    el("planout").classList.add("hide");
+    el("planout").innerHTML = "";
+    form.classList.remove("hide");
+    el("perr").classList.add("hide");
+    renderLessons(null);
+  });
+
+  const saved = store.load();
+  if (saved){
+    fillForm(saved);
+    render(compute(readForm()));
+    form.classList.add("hide");
+  } else {
+    renderLessons(null);
+  }
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+else boot();
+})();
+</script>

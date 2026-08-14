@@ -9,7 +9,9 @@ import numpy as np
 import pandas as pd
 
 TEMPLATE = Path(__file__).parent / "templates" / "dashboard.html"
+PLAN_TEMPLATE = Path(__file__).parent / "templates" / "plan.html"
 PLACEHOLDER = "__STONKS_DATA__"
+PLAN_PLACEHOLDER = "__STONKS_PLAN__"
 
 
 def _clean(v):
@@ -105,8 +107,12 @@ def write(res: dict, path: str | Path, standalone: bool = True) -> Path:
     opening off disk; standalone=False produces the fragment an Artifact wants."""
     payload = build_payload(res)
     html = TEMPLATE.read_text(encoding="utf-8")
-    if PLACEHOLDER not in html:
-        raise ValueError(f"template missing {PLACEHOLDER} placeholder")
+    for marker in (PLACEHOLDER, PLAN_PLACEHOLDER):
+        if marker not in html:
+            raise ValueError(f"template missing {marker} placeholder")
+    # The planner is a separate file only to keep either one readable; splice it
+    # before the data so a stray marker in it would still be caught above.
+    html = html.replace(PLAN_PLACEHOLDER, PLAN_TEMPLATE.read_text(encoding="utf-8"))
     # </script> inside JSON would close the tag early
     blob = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     body = html.replace(PLACEHOLDER, blob)
